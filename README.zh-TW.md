@@ -38,9 +38,9 @@
 
 ```bash
 # 所有 module 用同一個版本號一起發佈：每個 module 都指定同一個版本。
-go get github.com/linzeyan/loadconf/config@v0.1.0 \
-  github.com/linzeyan/loadconf/logger@v0.1.0 \
-  github.com/linzeyan/loadconf/connector/conn_gorm@v0.1.0
+go get github.com/linzeyan/loadconf/config@v0.2.0 \
+  github.com/linzeyan/loadconf/logger@v0.2.0 \
+  github.com/linzeyan/loadconf/connector/conn_gorm@v0.2.0
 ```
 
 import 路徑就是 module 路徑，package 名稱是路徑的最後一段。
@@ -2528,7 +2528,7 @@ restore := conn_mqtt.SetLogger(log.Logger)
 
 ```bash
 # 所有 module 用同一個版本號發佈，升級時一起升。
-go get github.com/linzeyan/loadconf/config@v0.3.0 github.com/linzeyan/loadconf/connector/conn_gorm@v0.3.0
+go get github.com/linzeyan/loadconf/config@v0.2.0 github.com/linzeyan/loadconf/connector/conn_gorm@v0.2.0
 # 混用不同版本也能編譯，但 Go 會替共用的 module（例如 config）選用所有 module
 # 要求的最高版本，所以釘在舊版並不會生效。
 ```

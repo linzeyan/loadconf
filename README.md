@@ -38,9 +38,9 @@ Every connector is a separate Go module, so a service that only uses Redis does 
 
 ```bash
 # All modules are released together under one version: request the same version for each.
-go get github.com/linzeyan/loadconf/config@v0.1.0 \
-  github.com/linzeyan/loadconf/logger@v0.1.0 \
-  github.com/linzeyan/loadconf/connector/conn_gorm@v0.1.0
+go get github.com/linzeyan/loadconf/config@v0.2.0 \
+  github.com/linzeyan/loadconf/logger@v0.2.0 \
+  github.com/linzeyan/loadconf/connector/conn_gorm@v0.2.0
 ```
 
 The import path is the module path; the package name is its last element.
@@ -2556,7 +2556,7 @@ restore := conn_mqtt.SetLogger(log.Logger)
 
 ```bash
 # Every module is released under the same version; upgrade them together.
-go get github.com/linzeyan/loadconf/config@v0.3.0 github.com/linzeyan/loadconf/connector/conn_gorm@v0.3.0
+go get github.com/linzeyan/loadconf/config@v0.2.0 github.com/linzeyan/loadconf/connector/conn_gorm@v0.2.0
 # Mixed versions compile, but Go selects the highest version any module
 # requires of a shared module such as config, so an older pin does not hold.
 ```
