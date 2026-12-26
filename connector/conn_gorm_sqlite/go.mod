@@ -3,9 +3,9 @@ module github.com/linzeyan/loadconf/connector/conn_gorm_sqlite
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
-	github.com/linzeyan/loadconf/connector/conn_gorm_log v0.1.0
-	github.com/linzeyan/loadconf/connector/conn_sqlite v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
+	github.com/linzeyan/loadconf/connector/conn_gorm_log v0.2.0
+	github.com/linzeyan/loadconf/connector/conn_sqlite v0.2.0
 	github.com/ncruces/go-sqlite3 v0.35.6
 	github.com/ncruces/go-sqlite3/gormlite v0.34.0
 	gorm.io/gorm v1.31.2

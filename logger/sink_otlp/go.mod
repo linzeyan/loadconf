@@ -3,8 +3,8 @@ module github.com/linzeyan/loadconf/logger/sink_otlp
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
-	github.com/linzeyan/loadconf/logger v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
+	github.com/linzeyan/loadconf/logger v0.2.0
 	go.opentelemetry.io/otel v1.46.0
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc v0.22.0
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp v0.22.0

@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/IBM/sarama v1.61.0
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	github.com/xdg-go/scram v1.2.0
 )
 

@@ -3,7 +3,7 @@ module github.com/linzeyan/loadconf/logger
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 )
 

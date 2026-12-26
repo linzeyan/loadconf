@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/gocql/gocql v1.7.0
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	github.com/scylladb/gocql/lz4 v1.19.0
 )
 

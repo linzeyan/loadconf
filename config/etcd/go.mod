@@ -3,7 +3,7 @@ module github.com/linzeyan/loadconf/config/etcd
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	go.etcd.io/etcd/api/v3 v3.7.2
 	go.etcd.io/etcd/client/v3 v3.7.2
 )

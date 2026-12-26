@@ -3,7 +3,7 @@ module github.com/linzeyan/loadconf/connector/conn_gorm_log
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	gorm.io/gorm v1.31.2
 )
 

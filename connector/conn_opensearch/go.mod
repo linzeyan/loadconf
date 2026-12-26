@@ -3,7 +3,7 @@ module github.com/linzeyan/loadconf/connector/conn_opensearch
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	github.com/opensearch-project/opensearch-go/v4 v4.7.3
 )
 

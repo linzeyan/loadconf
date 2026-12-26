@@ -3,7 +3,7 @@ module github.com/linzeyan/loadconf/connector/conn_mssql
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
 	github.com/microsoft/go-mssqldb v1.11.2
 )
 

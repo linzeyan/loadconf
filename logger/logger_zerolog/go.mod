@@ -3,8 +3,8 @@ module github.com/linzeyan/loadconf/logger/logger_zerolog
 go 1.26.0
 
 require (
-	github.com/linzeyan/loadconf/config v0.1.0
-	github.com/linzeyan/loadconf/logger v0.1.0
+	github.com/linzeyan/loadconf/config v0.2.0
+	github.com/linzeyan/loadconf/logger v0.2.0
 	github.com/rs/zerolog v1.35.1
 )
 

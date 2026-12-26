@@ -2,7 +2,7 @@ module github.com/linzeyan/loadconf/connector/conn_mongo
 
 go 1.26.0
 
-require github.com/linzeyan/loadconf/config v0.1.0
+require github.com/linzeyan/loadconf/config v0.2.0
 
 require github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 
