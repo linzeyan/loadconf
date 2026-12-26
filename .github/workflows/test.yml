@@ -3,7 +3,13 @@ name: test
 on:
   push:
     branches: [main]
+    paths-ignore: &documents
+      - "*.md"
+      - "**/README.md"
+      - "LICENSE"
+      - ".gitignore"
   pull_request:
+    paths-ignore: *documents
 
 permissions:
   contents: read
