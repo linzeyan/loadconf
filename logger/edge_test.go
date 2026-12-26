@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -774,6 +775,76 @@ func TestElasticsearchDropAccounting(t *testing.T) {
 	}
 	if dropped == 0 || delivered+dropped != n {
 		t.Errorf("delivered %d + dropped %d != %d written", delivered, dropped, n)
+	}
+}
+
+// Rejected records are lost, so the reply that lists them has to be read to
+// its end: one of more than 4 MB passed for a success.
+func TestElasticsearchReportsRejectionsInALongReply_fb20261226b(t *testing.T) {
+	reason := strings.Repeat("failed to parse field ", 500)
+	srv := newBulkServer(t, func(int) (int, string) {
+		item := `{"create":{"status":400,"error":{"type":"document_parsing_exception","reason":"` + reason + `"}}}`
+		return 200, `{"errors":true,"items":[` + strings.Repeat(item+",", 499) + item + "]}"
+	})
+	var errs errorLog
+	l := netLogger(t, config.LogOutput{
+		Type: "elasticsearch", Addresses: []string{srv.URL}, BatchSize: 500, FlushInterval: time.Hour, Timeout: 5 * time.Second,
+	}, errs.handler())
+	for range 500 {
+		l.Info("rejected")
+	}
+	_ = l.Close()
+	if e := errs.all(); len(e) != 1 || !strings.Contains(e[0], "500 of 500 records rejected") {
+		t.Errorf("%d errors, first %.100s", len(e), strings.Join(e, ""))
+	}
+}
+
+// Elasticsearch refuses a request of more than 100 MB as a whole, which lost
+// all records of a batch of large ones.
+func TestElasticsearchSplitsLargeBatches_fb20261226c(t *testing.T) {
+	srv := newBulkServer(t, func(int) (int, string) { return 200, `{"errors":false}` })
+	var errs errorLog
+	l := netLogger(t, config.LogOutput{
+		Type: "elasticsearch", Addresses: []string{srv.URL}, BatchSize: 500, FlushInterval: time.Hour, Timeout: 5 * time.Second,
+	}, errs.handler())
+	body := strings.Repeat("x", 3<<20)
+	for range 8 {
+		l.Info("import", "body", body)
+	}
+	_ = l.Close()
+	docs := 0
+	for _, r := range srv.all() {
+		if docs += len(r.docs); len(r.docs) > 3 {
+			t.Errorf("%d records of 3 MB in one request", len(r.docs))
+		}
+	}
+	if e := errs.all(); docs != 8 || len(e) > 0 {
+		t.Errorf("%d of 8 records, errors %v", docs, e)
+	}
+}
+
+// An application that opens a new logger when its configuration changes kept
+// the connection of each old one, two goroutines and a socket, for 90 seconds.
+func TestElasticsearchCloseClosesConnections_fb20261226d(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = io.WriteString(w, `{"errors":false}`)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateClosed {
+			closed <- struct{}{}
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	l := netLogger(t, config.LogOutput{Type: "elasticsearch", Addresses: []string{srv.URL}, FlushInterval: time.Hour, Timeout: 5 * time.Second})
+	l.Info("sent")
+	_ = l.Close()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Error("the connection is still open")
 	}
 }
 

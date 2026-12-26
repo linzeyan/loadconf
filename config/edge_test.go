@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -1022,6 +1023,56 @@ func TestFileWatchAppliesChangeBeforeWatch(t *testing.T) {
 	<-done
 	if got := l.Current().Name; got != "v2" {
 		t.Errorf("config after Watch started = %q, want v2 (edited between Load and Watch)", got)
+	}
+}
+
+// Writes to other files of the directory are ignored, but not when a watched
+// file is a link to the one written.
+func TestWatchFollowsLinkWithinDirectory(t *testing.T) {
+	dir := t.TempDir()
+	real, link := filepath.Join(dir, "real.yaml"), filepath.Join(dir, "app.yaml")
+	writeFile(t, real, "a")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	changes := make(chan struct{}, 100)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- config.File(link).(config.WatchableSource).Watch(ctx, func() { changes <- struct{}{} })
+	}()
+	expect := func(what string) {
+		t.Helper()
+		select {
+		case <-changes:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s was not seen", what)
+		}
+	}
+	expect("the first check")
+	writeFile(t, real, "bb")
+	expect("a write to the target of the link")
+	for len(changes) > 0 {
+		<-changes
+	}
+
+	// A file in place of the link. On macOS fsnotify itself loses track here.
+	if runtime.GOOS != "linux" {
+		cancel()
+		<-done
+		return
+	}
+	next := filepath.Join(dir, "next.yaml")
+	writeFile(t, next, "ccc")
+	if err := os.Rename(next, link); err != nil {
+		t.Fatal(err)
+	}
+	expect("a file in place of the link")
+	writeFile(t, link, "dddd")
+	expect("a write to that file")
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
 	}
 }
 

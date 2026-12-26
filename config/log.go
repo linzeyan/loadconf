@@ -131,9 +131,13 @@ type LogOutput struct {
 	// Headers are sent with each request (elasticsearch, otlp).
 	Headers map[string]string `config:"headers"`
 	// Timeout bounds one write or export (syslog, gelf, elasticsearch, otlp).
+	// After a failed attempt to connect, syslog and gelf try again only when ten
+	// times as long as it took have passed, at most a minute; until then records
+	// are reported as errors and lost.
 	Timeout time.Duration `config:"timeout" default:"5s"`
 	// BatchSize, FlushInterval and QueueSize tune asynchronous delivery.
-	// Records beyond a full queue are dropped (elasticsearch, otlp).
+	// Records beyond a full queue are dropped (elasticsearch, otlp). An
+	// elasticsearch batch is also sent when it reaches 10 MiB.
 	BatchSize     int           `config:"batch_size"     default:"500"`
 	FlushInterval time.Duration `config:"flush_interval" default:"1s"`
 	QueueSize     int           `config:"queue_size"     default:"10000"`

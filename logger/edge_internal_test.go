@@ -3,6 +3,7 @@ package logger
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -31,6 +32,58 @@ func (c *fakeConn) SetWriteDeadline(time.Time) error { return nil }
 
 func fakeWriter(c *fakeConn) *connWriter {
 	return &connWriter{dial: func() (net.Conn, error) { return c, nil }}
+}
+
+// Every log call waited for its own dials to a syslog or GELF host that was
+// gone, twice the timeout each, one call after another: the application stood
+// still for as long as the host was away.
+func TestGoneHostHoldsUpOneLogCall_fb20261226a(t *testing.T) {
+	const dialTime = 100 * time.Millisecond
+	dials, gone := 0, true
+	c := &fakeConn{}
+	w := &connWriter{dial: func() (net.Conn, error) {
+		dials++
+		if gone {
+			time.Sleep(dialTime)
+			return nil, errors.New("i/o timeout")
+		}
+		return c, nil
+	}}
+	start := time.Now()
+	for range 20 {
+		if err := w.write([]byte("lost")); err == nil || err.Error() != "i/o timeout" {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	if took := time.Since(start); took > 5*dialTime {
+		t.Errorf("20 writes took %v with a dial of %v (%d dials)", took, dialTime, dials)
+	}
+
+	// The host is back: found out after ten times the dial.
+	gone = false
+	time.Sleep(12 * dialTime)
+	if err := w.write([]byte("sent")); err != nil || len(c.writes) != 1 {
+		t.Errorf("err = %v, %d writes", err, len(c.writes))
+	}
+}
+
+// A server that is restarting refuses connections at once. That costs a log
+// call nothing, so the first record after its return has to get through.
+func TestRefusedHostIsDialedAgainAtOnce(t *testing.T) {
+	refused := true
+	c := &fakeConn{}
+	w := &connWriter{dial: func() (net.Conn, error) {
+		if refused {
+			return nil, errors.New("connection refused")
+		}
+		return c, nil
+	}}
+	_ = w.write([]byte("lost"))
+	refused = false
+	time.Sleep(20 * time.Millisecond)
+	if err := w.write([]byte("sent")); err != nil || len(c.writes) != 1 {
+		t.Errorf("err = %v, %d writes", err, len(c.writes))
+	}
 }
 
 // reassembleGELF checks the chunk headers of the datagrams of one chunked

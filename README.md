@@ -1143,8 +1143,11 @@ func main() {
 	// go to logger.WithErrorHandler (default: stderr, at most once per output
 	// every 10s).
 	// stdout, stderr, file, syslog and gelf write on the calling goroutine,
-	// so a slow one slows every log call. elasticsearch and otlp queue the
-	// records and send them in batches; when the queue is full they drop
+	// so a slow one slows every log call. When a syslog or gelf server is
+	// gone, log calls wait for one timeout; the next attempt to connect comes
+	// ten times as long after that (at most a minute), and records until then
+	// are lost, which the error handler hears. elasticsearch and otlp queue
+	// the records and send them in batches; when the queue is full they drop
 	// records and report how many.
 	log, err := logger.New(ctx, cfg.Log)
 	if err != nil {

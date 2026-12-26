@@ -91,16 +91,24 @@ func walk(path string, v reflect.Value, tagName, rules string, fn func(path stri
 	case t.Kind() == reflect.Map:
 		for _, k := range sortedKeys(v) {
 			ev := reflect.New(t.Elem()).Elem()
-			ev.Set(v.MapIndex(k))
-			walk(joinPath(path, fmt.Sprint(k)), ev, tagName, "", fn)
+			ev.Set(v.MapIndex(k.key))
+			walk(joinPath(path, k.name), ev, tagName, "", fn)
 		}
 	}
 	fn(path, orig, rules)
 }
 
-func sortedKeys(m reflect.Value) []reflect.Value {
-	keys := m.MapKeys()
-	slices.SortFunc(keys, func(a, b reflect.Value) int { return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b)) })
+type mapKey struct {
+	name string
+	key  reflect.Value
+}
+
+func sortedKeys(m reflect.Value) []mapKey {
+	keys := make([]mapKey, 0, m.Len())
+	for _, k := range m.MapKeys() {
+		keys = append(keys, mapKey{fmt.Sprint(k), k})
+	}
+	slices.SortFunc(keys, func(a, b mapKey) int { return cmp.Compare(a.name, b.name) })
 	return keys
 }
 
@@ -162,7 +170,7 @@ func (rs *ruleSet) check(path string, v reflect.Value) []error {
 		}
 	case reflect.Map:
 		for _, k := range sortedKeys(v) {
-			errs = append(errs, rs.dive.check(joinPath(path, fmt.Sprint(k)), v.MapIndex(k))...)
+			errs = append(errs, rs.dive.check(joinPath(path, k.name), v.MapIndex(k.key))...)
 		}
 	}
 	return errs

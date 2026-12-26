@@ -1140,7 +1140,9 @@ func main() {
 	// 也不會讓 log 呼叫出錯；錯誤交給 logger.WithErrorHandler
 	// （預設寫到 stderr，每個輸出每 10 秒最多一次）。
 	// stdout、stderr、file、syslog、gelf 在呼叫端的 goroutine 裡寫入，
-	// 其中一個變慢，每次 log 呼叫都跟著變慢。elasticsearch、otlp 先放進
+	// 其中一個變慢，每次 log 呼叫都跟著變慢。syslog、gelf 的主機連不上時，
+	// log 呼叫只會等一次逾時；下次重連要等十倍的時間（最多一分鐘），
+	// 這段期間的紀錄會遺失，並回報給 error handler。elasticsearch、otlp 先放進
 	// 佇列再批次送出；佇列滿了就丟棄紀錄，並回報丟了幾筆。
 	log, err := logger.New(ctx, cfg.Log)
 	if err != nil {

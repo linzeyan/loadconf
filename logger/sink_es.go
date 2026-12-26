@@ -3,7 +3,6 @@ package logger
 import (
 	"bytes"
 	"cmp"
-	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -44,6 +43,11 @@ type esSink struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
+
+// maxBulkBytes is the size at which a batch is sent before it has all its
+// records. Elasticsearch refuses requests above 100 MB (http.max_content_length)
+// and recommends far smaller ones.
+const maxBulkBytes = 10 << 20
 
 type esDoc struct {
 	index string
@@ -192,11 +196,12 @@ func (s *esSink) run() {
 	defer close(s.done)
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
-	batch := make([]esDoc, 0, s.batch)
+	batch, size := make([]esDoc, 0, s.batch), 0
 	flush := func() {
 		if len(batch) > 0 {
 			s.flush(batch)
-			batch = batch[:0]
+			clear(batch)
+			batch, size = batch[:0], 0
 		}
 		if n := s.dropped.Swap(0); n > 0 {
 			s.onError(fmt.Errorf("elasticsearch: dropped %d records: queue full", n))
@@ -209,7 +214,11 @@ func (s *esSink) run() {
 				flush()
 				return
 			}
+			if size+len(d.doc) > maxBulkBytes {
+				flush()
+			}
 			batch = append(batch, d)
+			size += len(d.doc)
 			if len(batch) >= s.batch {
 				flush()
 			}
@@ -220,7 +229,12 @@ func (s *esSink) run() {
 }
 
 func (s *esSink) flush(batch []esDoc) {
+	size := 0
+	for _, d := range batch {
+		size += len(d.doc) + len(d.index) + 32 // the action line without the index has 26
+	}
 	var buf bytes.Buffer
+	buf.Grow(size)
 	for _, d := range batch {
 		buf.WriteString(`{"create":{"_index":`)
 		idx, _ := json.Marshal(d.index)
@@ -231,11 +245,13 @@ func (s *esSink) flush(batch []esDoc) {
 	}
 	body := buf.Bytes()
 	if s.compress {
-		var zbuf bytes.Buffer
-		zw := gzip.NewWriter(&zbuf)
-		_, _ = zw.Write(body)
-		_ = zw.Close()
-		body = zbuf.Bytes()
+		zbuf := gzipBuffers.Get().(*gzipBuffer)
+		zbuf.Reset()
+		zbuf.zw.Reset(zbuf)
+		_, _ = zbuf.zw.Write(body)
+		_ = zbuf.zw.Close()
+		body = bytes.Clone(zbuf.Bytes()) // the transport may read it after a failed request
+		gzipBuffers.Put(zbuf)
 	}
 
 	var err error
@@ -265,7 +281,8 @@ func (s *esSink) send(body []byte, n int) (retry bool, err error) {
 	ctx, cancel := context.WithTimeout(s.ctx, s.timeout)
 	defer cancel()
 	addr := s.addrs[int(s.next.Add(1)-1)%len(s.addrs)]
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr+"/_bulk", bytes.NewReader(body))
+	// Without the filter the reply lists every record, also those that went well.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr+"/_bulk?filter_path=errors,items.*.error", bytes.NewReader(body))
 	if err != nil {
 		return false, fmt.Errorf("elasticsearch: %w", err)
 	}
@@ -283,25 +300,28 @@ func (s *esSink) send(body []byte, n int) (retry bool, err error) {
 	if err != nil {
 		return s.ctx.Err() == nil, fmt.Errorf("elasticsearch: bulk %d records: %w", n, err)
 	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-		return true, fmt.Errorf("elasticsearch: bulk %d records: %s: %s", n, resp.Status, truncate(data))
-	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body) // or the connection is not used again
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode >= 300 {
-		return false, fmt.Errorf("elasticsearch: bulk %d records: %s: %s", n, resp.Status, truncate(data))
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		retry = resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		return retry, fmt.Errorf("elasticsearch: bulk %d records: %s: %s", n, resp.Status, truncate(data))
 	}
 	var result struct {
 		Errors bool `json:"errors"`
 		Items  []map[string]struct {
-			Status int `json:"status"`
-			Error  *struct {
+			Error *struct {
 				Type   string `json:"type"`
 				Reason string `json:"reason"`
 			} `json:"error"`
 		} `json:"items"`
 	}
-	if err := json.Unmarshal(data, &result); err != nil || !result.Errors {
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return false, fmt.Errorf("elasticsearch: bulk %d records: read the reply: %w", n, err)
+	}
+	if !result.Errors {
 		return false, nil
 	}
 	failed, first := 0, ""
@@ -345,5 +365,6 @@ func (s *esSink) Close() error {
 		<-s.done
 	}
 	s.cancel()
+	s.hc.CloseIdleConnections()
 	return nil
 }

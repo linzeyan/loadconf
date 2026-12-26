@@ -25,7 +25,15 @@ func watchFiles(ctx context.Context, paths []string, changed func()) error {
 
 	type watchedFile struct {
 		path, dir string
+		link      bool
 		hash      [sha256.Size]byte
+	}
+	read := func(f *watchedFile) (changed bool) {
+		fi, err := os.Lstat(f.path)
+		f.link = err == nil && fi.Mode()&fs.ModeSymlink != 0
+		h := hashFile(f.path)
+		changed, f.hash = h != f.hash, h
+		return changed
 	}
 	files := make([]*watchedFile, 0, len(paths))
 	dirs := map[string]bool{}
@@ -34,7 +42,8 @@ func watchFiles(ctx context.Context, paths []string, changed func()) error {
 		if err != nil {
 			return err
 		}
-		f := &watchedFile{path: abs, dir: filepath.Dir(abs), hash: hashFile(abs)}
+		f := &watchedFile{path: abs, dir: filepath.Dir(abs)}
+		read(f)
 		files = append(files, f)
 		if !dirs[f.dir] {
 			// A missing directory, e.g. that of an Optional overlay, has nothing to
@@ -61,15 +70,16 @@ func watchFiles(ctx context.Context, paths []string, changed func()) error {
 				return nil
 			}
 			dir := filepath.Dir(ev.Name)
+			// Writing to another file changes a watched one only if that is a
+			// link to it. Reading them all again for each line of a log file in
+			// the same directory would keep a CPU busy.
+			write := !ev.Has(fsnotify.Create) && !ev.Has(fsnotify.Remove) && !ev.Has(fsnotify.Rename)
 			hit := false
 			for _, f := range files {
-				if f.dir != dir {
+				if f.dir != dir || write && ev.Name != f.path && !f.link {
 					continue
 				}
-				if h := hashFile(f.path); h != f.hash {
-					f.hash = h
-					hit = true
-				}
+				hit = read(f) || hit
 			}
 			if hit {
 				changed()

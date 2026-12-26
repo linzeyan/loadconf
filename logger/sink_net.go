@@ -30,17 +30,20 @@ type connWriter struct {
 	dial    func() (net.Conn, error)
 	conn    net.Conn
 	timeout time.Duration
+
+	// Until retryAt, writes fail with dialErr instead of dialing again.
+	dialErr error
+	retryAt time.Time
 }
 
 func (c *connWriter) write(msg []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var err error
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		if c.conn == nil {
-			if c.conn, err = c.dial(); err != nil {
-				c.conn = nil
-				continue
+			if err := c.connect(); err != nil {
+				return err
 			}
 		}
 		if c.timeout > 0 {
@@ -53,6 +56,24 @@ func (c *connWriter) write(msg []byte) error {
 		c.conn = nil
 	}
 	return err
+}
+
+// connect dials. A dial to a host that is gone takes the whole timeout, and
+// all log calls wait for it, so the next one has to wait ten times as long as
+// a failed one took; where connections are refused at once, that is no wait.
+func (c *connWriter) connect() error {
+	start := time.Now()
+	if start.Before(c.retryAt) {
+		return c.dialErr
+	}
+	conn, err := c.dial()
+	if err != nil {
+		now := time.Now()
+		c.dialErr, c.retryAt = err, now.Add(min(10*now.Sub(start), time.Minute))
+		return err
+	}
+	c.conn = conn
+	return nil
 }
 
 func (c *connWriter) Close() error {
@@ -387,12 +408,23 @@ func (g *gelfSink) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// gzipBuffer holds a compressed message. A new gzip.Writer takes 800 KB, so
+// they are used again.
+type gzipBuffer struct {
+	bytes.Buffer
+	zw *gzip.Writer
+}
+
+var gzipBuffers = sync.Pool{New: func() any { return &gzipBuffer{zw: gzip.NewWriter(nil)} }}
+
 func (g *gelfSink) writeUDP(msg []byte) error {
 	if g.compress {
-		var buf bytes.Buffer
-		zw := gzip.NewWriter(&buf)
-		_, _ = zw.Write(msg)
-		_ = zw.Close()
+		buf := gzipBuffers.Get().(*gzipBuffer)
+		defer gzipBuffers.Put(buf)
+		buf.Reset()
+		buf.zw.Reset(buf)
+		_, _ = buf.zw.Write(msg)
+		_ = buf.zw.Close()
 		msg = buf.Bytes()
 	}
 	if len(msg) <= g.chunkSize {
@@ -405,13 +437,12 @@ func (g *gelfSink) writeUDP(msg []byte) error {
 	}
 	var id [8]byte
 	_, _ = rand.Read(id[:])
+	buf := make([]byte, 0, g.chunkSize)
 	for i := range count {
-		chunk := msg[i*payload : min((i+1)*payload, len(msg))]
-		buf := make([]byte, 0, 12+len(chunk))
-		buf = append(buf, 0x1e, 0x0f)
+		buf = append(buf[:0], 0x1e, 0x0f)
 		buf = append(buf, id[:]...)
 		buf = append(buf, byte(i), byte(count))
-		buf = append(buf, chunk...)
+		buf = append(buf, msg[i*payload:min((i+1)*payload, len(msg))]...)
 		if err := g.w.write(buf); err != nil {
 			return err
 		}
